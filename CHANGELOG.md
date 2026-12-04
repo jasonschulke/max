@@ -7,6 +7,10 @@
   you chose, once the pointer is resting, so "keep the Dock on one display" holds through display changes too.
 - **The bar stays on the Dock when displays change.** Adding or removing a display could leave the bar sitting
   one Dock-height above the Dock, with the real Dock showing beneath it. The bar now goes back over the Dock.
+- **The bar and other apps' windows find the Dock after it moves.** macOS can keep the Dock's space reserved on
+  a display the Dock has left and reserve none where it went: the bar hid itself, and maximized windows ran
+  under the Dock. While drawing over the Dock, Dock Max now follows the Dock itself, and restarts the Dock when
+  its space stays on the wrong display, which puts it right.
 - **Dock Max no longer quits at midnight.** It crashed each night when the date changed, so it was gone by
   morning. It now stays open.
 - **Menu bar settings.** Choose when the menu bar hides (always, on the desktop only, in full screen only, or

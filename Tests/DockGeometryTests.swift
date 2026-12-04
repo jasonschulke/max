@@ -115,6 +115,31 @@ let dockGeometryTests: [TestCase] = [
         // The menu bar insets the top edge, which never counts as the Dock's strip.
         expectEqual(DockGeometry.dockScreenIndex(in: [primaryNoDock], orientation: .left), nil)
     },
+    TestCase(name: "where the Dock really is beats a strip left reserved on another display") {
+        // Seen with three displays: the Dock on the primary, which reserved nothing, a stale strip on the one below.
+        let primary = (frame: screen, visibleFrame: visibleNoDock)
+        let below = (frame: CGRect(x: 1499, y: -720, width: 1280, height: 720), visibleFrame: CGRect(x: 1499, y: -686, width: 1280, height: 686))
+        let dockOnPrimary = CGRect(x: 22, y: 10, width: 1876, height: 43)
+        expectEqual(DockGeometry.dockScreenIndex(in: [primary, below], orientation: .bottom), 1)
+        expectEqual(DockGeometry.dockScreenIndex(in: [primary, below], orientation: .bottom, dockFrame: dockOnPrimary), 0)
+        // A Dock frame on no display (hidden past an edge) says nothing: fall back to the strip.
+        let offScreen = CGRect(x: 4000, y: 4000, width: 500, height: 43)
+        expectEqual(DockGeometry.dockScreenIndex(in: [primary, below], orientation: .bottom, dockFrame: offScreen), 1)
+    },
+    TestCase(name: "a strip reserved on a display the Dock has left is a misplaced strip") {
+        let below = CGRect(x: 1499, y: -720, width: 1280, height: 720)
+        let primaryBare = (frame: screen, visibleFrame: visibleNoDock)
+        let primaryReserving = (frame: screen, visibleFrame: visibleBottomDock)
+        let belowReserving = (frame: below, visibleFrame: CGRect(x: 1499, y: -686, width: 1280, height: 686))
+        let belowBare = (frame: below, visibleFrame: below)
+        let dockOnPrimary = CGRect(x: 22, y: 10, width: 1876, height: 43)
+        expect(DockGeometry.stripIsMisplaced(in: [primaryBare, belowReserving], orientation: .bottom, dockFrame: dockOnPrimary))
+        // The Dock's own display reserves its strip: all is well.
+        expect(!DockGeometry.stripIsMisplaced(in: [primaryReserving, belowBare], orientation: .bottom, dockFrame: dockOnPrimary))
+        // No display reserves anything (auto-hide), or the Dock is on no display: nothing to conclude.
+        expect(!DockGeometry.stripIsMisplaced(in: [primaryBare, belowBare], orientation: .bottom, dockFrame: dockOnPrimary))
+        expect(!DockGeometry.stripIsMisplaced(in: [primaryBare, belowReserving], orientation: .bottom, dockFrame: CGRect(x: 4000, y: 4000, width: 500, height: 43)))
+    },
     TestCase(name: "the window adds headroom on the bar's inward side only") {
         let bar = CGRect(x: 0, y: 0, width: 1920, height: 50)
         expectEqual(DockGeometry.windowFrame(bar: bar, headroom: 25, orientation: .bottom), CGRect(x: 0, y: 0, width: 1920, height: 75))

@@ -10,6 +10,15 @@ final class DockObserver {
 
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var dockDisplayID: CGDirectDisplayID?
+    @ObservationIgnored private var dockFrame: CGRect?
+
+    /// Where the Dock's items really are (AppKit screen coordinates), when that is known and the Dock is showing.
+    /// It overrides the reserved strip, which macOS can leave on a display the Dock is no longer on.
+    func locate(dockFrame: CGRect?) {
+        guard dockFrame != self.dockFrame else { return }
+        self.dockFrame = dockFrame
+        refresh()
+    }
 
     init() {
         refresh()
@@ -36,6 +45,51 @@ final class DockObserver {
         guard let screen = dockScreen(orientation: info.orientation) else { return }
         if screen.frame != screenFrame { screenFrame = screen.frame }
         if screen.visibleFrame != visibleFrame { visibleFrame = screen.visibleFrame }
+        watchForMisplacedStrip()
+    }
+
+    // MARK: Putting the Dock's strip back
+
+    @ObservationIgnored private var stripTimer: Timer?
+    @ObservationIgnored private var lastDockRestart: Date?
+    /// Display changes settle over several seconds; the strip has to stay misplaced this long to count.
+    private let stripSettleDelay = 6.0
+    /// Never restart the Dock more often than this, whatever macOS reports.
+    private let dockRestartInterval = 120.0
+
+    private var stripIsMisplaced: Bool {
+        guard let dockFrame else { return false }
+        let geometry = NSScreen.screens.map { (frame: $0.frame, visibleFrame: $0.visibleFrame) }
+        return DockGeometry.stripIsMisplaced(in: geometry, orientation: dock.orientation, dockFrame: dockFrame)
+    }
+
+    /// macOS can keep the Dock's strip reserved on a display the Dock has left, and reserve none where it is; other
+    /// apps' windows then maximize under the Dock. Only restarting the Dock puts the strip right, so do that once the
+    /// mismatch has lasted.
+    private func watchForMisplacedStrip() {
+        guard stripIsMisplaced else {
+            stripTimer?.invalidate()
+            stripTimer = nil
+            return
+        }
+        guard stripTimer == nil else { return }
+        stripTimer = Timer.scheduledTimer(withTimeInterval: stripSettleDelay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.stripTimer = nil
+                self.refresh()
+                guard self.stripIsMisplaced else { return }
+                if let last = self.lastDockRestart, Date().timeIntervalSince(last) < self.dockRestartInterval { return }
+                self.lastDockRestart = Date()
+                self.stripTimer?.invalidate()
+                self.stripTimer = nil
+                // launchd starts the Dock again right away.
+                let killall = Process()
+                killall.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
+                killall.arguments = ["Dock"]
+                try? killall.run()
+            }
+        }
     }
 
     /// The display reserving the Dock's strip. While the Dock auto-hides no display reserves one, so stay on
@@ -43,7 +97,7 @@ final class DockObserver {
     private func dockScreen(orientation: DockOrientation) -> NSScreen? {
         let screens = NSScreen.screens
         let geometry = screens.map { (frame: $0.frame, visibleFrame: $0.visibleFrame) }
-        if let index = DockGeometry.dockScreenIndex(in: geometry, orientation: orientation) {
+        if let index = DockGeometry.dockScreenIndex(in: geometry, orientation: orientation, dockFrame: dockFrame) {
             dockDisplayID = screens[index].displayID
             return screens[index]
         }

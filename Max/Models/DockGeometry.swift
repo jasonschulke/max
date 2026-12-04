@@ -93,8 +93,30 @@ nonisolated enum DockGeometry {
 
     /// The display holding the Dock: the first whose visible frame leaves a strip on the Dock's edge.
     /// `nil` when none does, as when the Dock auto-hides.
-    static func dockScreenIndex(in screens: [(frame: CGRect, visibleFrame: CGRect)], orientation: DockOrientation) -> Int? {
-        screens.firstIndex { reservedThickness(screenFrame: $0.frame, visibleFrame: $0.visibleFrame, orientation: orientation) > 0 }
+    ///
+    /// macOS can leave a strip reserved on a display the Dock has left, and reserve none where it went. So when
+    /// `dockFrame` (where the Dock's items really are, read through Accessibility) lies on a display, that one wins.
+    static func dockScreenIndex(in screens: [(frame: CGRect, visibleFrame: CGRect)], orientation: DockOrientation, dockFrame: CGRect? = nil) -> Int? {
+        if let dockFrame, let index = screenIndex(under: dockFrame, in: screens.map(\.frame)) { return index }
+        return screens.firstIndex { reservedThickness(screenFrame: $0.frame, visibleFrame: $0.visibleFrame, orientation: orientation) > 0 }
+    }
+
+    /// The display most of `rect` lies on; `nil` when it touches none.
+    static func screenIndex(under rect: CGRect, in frames: [CGRect]) -> Int? {
+        let overlaps = frames.map { frame -> CGFloat in
+            let overlap = frame.intersection(rect)
+            return overlap.isNull ? 0 : overlap.width * overlap.height
+        }
+        guard let best = overlaps.indices.max(by: { overlaps[$0] < overlaps[$1] }), overlaps[best] > 0 else { return nil }
+        return best
+    }
+
+    /// True when the Dock shows on a display that reserves no strip for it while another display reserves one:
+    /// macOS left the strip behind when the Dock moved. Windows then maximize under the Dock, until it restarts.
+    static func stripIsMisplaced(in screens: [(frame: CGRect, visibleFrame: CGRect)], orientation: DockOrientation, dockFrame: CGRect) -> Bool {
+        guard let index = screenIndex(under: dockFrame, in: screens.map(\.frame)) else { return false }
+        let reserved = screens.map { reservedThickness(screenFrame: $0.frame, visibleFrame: $0.visibleFrame, orientation: orientation) }
+        return reserved[index] == 0 && reserved.contains { $0 > 0 }
     }
 
     /// Window frame for the bar: the Dock's strip, kept inside the screen so it never spills onto a neighboring display.

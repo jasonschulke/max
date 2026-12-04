@@ -146,6 +146,9 @@ final class OverlayController {
         let animated = hasApplied && config.animationsEnabled && !snapshot.isInteracting
         defer { hasApplied = true }
         lastSnapshot = snapshot
+        // An auto-hiding Dock waits past its display's edge, which can be on a neighboring display: no evidence then.
+        // A change of display here comes back as a new snapshot.
+        dockObserver.locate(dockFrame: snapshot.dock.autoHides ? nil : snapshot.skin.dockFrame)
 
         let thickness = DockGeometry.thickness(
             configuration: config, dock: snapshot.dock,
